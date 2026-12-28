@@ -1,6 +1,5 @@
 # Render Blueprint — InstaGrab Backend (Standalone Service, Free Plan)
-# WARNING: Render Free tier has NO persistent disk and sleeps after 15 min idle.
-# SQLite (instagrab.db) resets on restart/redeploy. Switch to starter + disk (or Postgres) for live paid orders.
+# Set DATABASE_URL to your Supabase Session Pooler URI (IPv4) for persistent PostgreSQL storage (schema: instagrab).
 services:
   - type: web
     name: instagrab-backend
@@ -17,6 +16,10 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SCHEMA
+        value: instagrab
       - key: DATABASE_PATH
         value: ./data/instagrab.db
       - key: PUBLIC_BASE_URL
@@ -26,6 +29,8 @@ services:
       - key: PAYMENT_BUY_SLUG
         value: instagrab-pro
       - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: RECEIPTS_SERVER_URL
         sync: false
       - key: ADMIN_API_KEY
         sync: false

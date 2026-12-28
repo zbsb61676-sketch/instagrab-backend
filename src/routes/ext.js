@@ -36,7 +36,7 @@ export function serializeConfig(row, paymentServerUrl) {
     priceLabel: row.price_label || '₹499',
     promoBanner: row.promo_banner || null,
     minVersion: row.min_version || '1.0.2',
-    latestVersion: row.latest_version || '1.1.0',
+    latestVersion: row.latest_version || '1.3.0',
     maintenanceMode: Boolean(row.maintenance_mode),
     maintenanceMessage: row.maintenance_message || null,
     usdtEnabled: Boolean(row.usdt_enabled),
@@ -52,15 +52,19 @@ export function createExtRouter({ repos, config }) {
   const cfgLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
   const repLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 15 });
 
-  router.get('/config', cfgLimiter, (_req, res) => {
-    res.set('Cache-Control', 'public, max-age=60');
-    res.json({ config: serializeConfig(repos.config.get(), config.paymentServerUrl) });
+  router.get('/config', cfgLimiter, async (_req, res, next) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({ config: serializeConfig(await repos.config.get(), config.paymentServerUrl) });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  router.post('/report', repLimiter, (req, res, next) => {
+  router.post('/report', repLimiter, async (req, res, next) => {
     try {
       const parsed = reportSchema.parse(req.body);
-      repos.reports.upsert(
+      await repos.reports.upsert(
         {
           feature: parsed.feature,
           errorCode: parsed.errorCode || '',

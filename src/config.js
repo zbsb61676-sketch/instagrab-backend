@@ -21,6 +21,8 @@ export function loadConfig(overrides = {}) {
     nodeEnv: (env.NODE_ENV || 'development').trim(),
     adminApiKey: (env.ADMIN_API_KEY || '').trim(),
     licenseTokenSecret: (env.LICENSE_TOKEN_SECRET || '').trim(),
+    databaseUrl: (env.DATABASE_URL || '').trim(),
+    databaseSchema: (env.DATABASE_SCHEMA || 'instagrab').trim(),
     databasePath: path.resolve(env.DATABASE_PATH || './data/instagrab.db'),
     paymentServerUrl: (env.PAYMENT_SERVER_URL || 'http://127.0.0.1:3000').trim().replace(/\/+$/, ''),
     paymentBuySlug: (env.PAYMENT_BUY_SLUG || 'instagrab-pro').trim(),

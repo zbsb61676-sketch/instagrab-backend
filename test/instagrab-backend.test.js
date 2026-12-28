@@ -20,7 +20,7 @@ describe('standalone instagrab-backend service', () => {
       PAYMENT_WEBHOOK_SECRET: 'shared-wh-secret',
       PAYMENT_SERVER_URL: 'http://127.0.0.1:3000',
     });
-    const db = openDatabase(':memory:');
+    const db = await openDatabase(':memory:');
     const repos = createRepositories(db);
     const app = createApp({ config, repos });
     const server = await new Promise((resolve) => {
@@ -132,7 +132,7 @@ describe('standalone instagrab-backend service', () => {
       assert.doesNotMatch(reports[0].message, /@alice/);
     } finally {
       await new Promise((resolve) => server.close(resolve));
-      db.close();
+      await db.close();
     }
   });
 });

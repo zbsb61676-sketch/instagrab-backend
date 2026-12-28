@@ -4,21 +4,25 @@ import { openDatabase } from './db/database.js';
 import { createRepositories } from './db/repositories.js';
 
 const config = loadConfig();
-const db = openDatabase(config.databasePath);
+const db = await openDatabase(config);
 const repos = createRepositories(db);
 const app = createApp({ config, repos });
 
 const server = app.listen(config.port, config.host, () => {
   console.log(`[instagrab-backend] listening on http://${config.host}:${config.port}`);
-  console.log(`[db] SQLite database: ${config.databasePath}`);
+  if (db.dialect === 'pg') {
+    console.log(`[db] PostgreSQL connected (schema: ${db.schema})`);
+  } else {
+    console.log(`[db] SQLite database: ${config.databasePath}`);
+  }
   console.log(`[payment] Linked USDT Pay server: ${config.paymentServerUrl}`);
 });
 
 function shutdown(signal) {
   console.log(`[instagrab-backend] Received ${signal}, shutting down...`);
-  server.close(() => {
+  server.close(async () => {
     try {
-      db.close();
+      await db.close();
     } catch {}
     process.exit(0);
   });

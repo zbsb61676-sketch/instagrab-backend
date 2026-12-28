@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createPostgresAdapter, createSqliteAdapter } from './adapter.js';
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS licenses (
@@ -44,7 +45,7 @@ CREATE TABLE IF NOT EXISTS extension_config (
   price_label TEXT NOT NULL DEFAULT '₹499',
   promo_banner TEXT,
   min_version TEXT NOT NULL DEFAULT '1.0.2',
-  latest_version TEXT NOT NULL DEFAULT '1.1.0',
+  latest_version TEXT NOT NULL DEFAULT '1.3.0',
   maintenance_mode INTEGER NOT NULL DEFAULT 0,
   maintenance_message TEXT,
   usdt_enabled INTEGER NOT NULL DEFAULT 1,
@@ -69,21 +70,34 @@ CREATE TABLE IF NOT EXISTS extension_error_reports (
 );
 `;
 
-export function openDatabase(dbPath) {
+export async function openDatabase(target) {
+  const isConfigObj = target && typeof target === 'object';
+  const databaseUrl = isConfigObj ? (target.databaseUrl || '').trim() : '';
+  const schema = isConfigObj ? (target.databaseSchema || 'instagrab') : 'instagrab';
+  const dbPath = isConfigObj ? target.databasePath : target;
+
+  if (databaseUrl) {
+    const db = await createPostgresAdapter(databaseUrl, schema);
+    await db.run(
+      `INSERT INTO ${db.t('extension_config')} (id, updated_at) VALUES (1, ?) ON CONFLICT (id) DO NOTHING`,
+      new Date().toISOString()
+    );
+    return db;
+  }
+
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   }
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
-  db.exec(SCHEMA_SQL);
+  const sqliteDb = new DatabaseSync(dbPath);
+  sqliteDb.exec('PRAGMA journal_mode = WAL;');
+  sqliteDb.exec('PRAGMA foreign_keys = ON;');
+  sqliteDb.exec('PRAGMA busy_timeout = 5000;');
+  sqliteDb.exec(SCHEMA_SQL);
 
-  if (!db.prepare('SELECT id FROM extension_config WHERE id = 1').get()) {
-    db.prepare('INSERT INTO extension_config (id, updated_at) VALUES (1, ?)').run(
-      new Date().toISOString()
-    );
-  }
-
+  const db = createSqliteAdapter(sqliteDb, schema);
+  await db.run(
+    `INSERT INTO ${db.t('extension_config')} (id, updated_at) VALUES (1, ?) ON CONFLICT (id) DO NOTHING`,
+    new Date().toISOString()
+  );
   return db;
 }

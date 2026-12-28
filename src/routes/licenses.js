@@ -26,11 +26,11 @@ export function createLicensesRouter({ repos, config }) {
   const router = Router();
   const limiter = createRateLimiter({ windowMs: 60_000, maxRequests: 25 });
 
-  router.post('/verify', limiter, (req, res, next) => {
+  router.post('/verify', limiter, async (req, res, next) => {
     try {
       const parsed = verifySchema.parse(req.body);
       const normKey = parsed.key.trim().toUpperCase();
-      const record = repos.licenses.get(normKey);
+      const record = await repos.licenses.get(normKey);
 
       res.set('Cache-Control', 'no-store');
       if (!record) {
@@ -52,12 +52,12 @@ export function createLicensesRouter({ repos, config }) {
       }
 
       const nowIso = new Date().toISOString();
-      let deviceCount = repos.licenses.countActivations(normKey);
+      let deviceCount = await repos.licenses.countActivations(normKey);
 
       if (parsed.deviceId) {
-        const existing = repos.licenses.getActivation(normKey, parsed.deviceId);
+        const existing = await repos.licenses.getActivation(normKey, parsed.deviceId);
         if (existing) {
-          repos.licenses.touchActivation(
+          await repos.licenses.touchActivation(
             normKey,
             parsed.deviceId,
             parsed.deviceLabel || null,
@@ -65,16 +65,16 @@ export function createLicensesRouter({ repos, config }) {
             nowIso
           );
         } else {
-          if (deviceCount >= record.max_devices) {
+          if (deviceCount >= Number(record.max_devices)) {
             return res.status(403).json({
               valid: false,
               code: 'DEVICE_LIMIT_REACHED',
               deviceCount,
-              maxDevices: record.max_devices,
+              maxDevices: Number(record.max_devices),
               message: `Device limit reached (${deviceCount}/${record.max_devices}). Deactivate another device first.`,
             });
           }
-          repos.licenses.insertActivation(
+          await repos.licenses.insertActivation(
             normKey,
             parsed.deviceId,
             parsed.deviceLabel || null,
@@ -93,7 +93,7 @@ export function createLicensesRouter({ repos, config }) {
         deviceId: parsed.deviceId || null,
         plan: record.plan || 'lifetime',
         deviceCount,
-        maxDevices: record.max_devices,
+        maxDevices: Number(record.max_devices),
         iat: nowSec,
         exp: expSec,
       });
@@ -104,7 +104,7 @@ export function createLicensesRouter({ repos, config }) {
         invoiceId: record.invoice_id || null,
         source: record.source,
         deviceCount,
-        maxDevices: record.max_devices,
+        maxDevices: Number(record.max_devices),
         token,
         expiresAt: new Date(expSec * 1000).toISOString(),
         message: 'License key verified! InstaGrab PRO unlocked.',
@@ -114,12 +114,12 @@ export function createLicensesRouter({ repos, config }) {
     }
   });
 
-  router.post('/deactivate', limiter, (req, res, next) => {
+  router.post('/deactivate', limiter, async (req, res, next) => {
     try {
       const parsed = deactivateSchema.parse(req.body);
       const normKey = parsed.key.trim().toUpperCase();
-      const removed = repos.licenses.deleteActivation(normKey, parsed.deviceId);
-      const deviceCount = repos.licenses.countActivations(normKey);
+      const removed = await repos.licenses.deleteActivation(normKey, parsed.deviceId);
+      const deviceCount = await repos.licenses.countActivations(normKey);
 
       res.set('Cache-Control', 'no-store');
       return res.json({
