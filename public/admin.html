@@ -22,7 +22,8 @@
       </div>
       <div class="top-right">
         <span id="webhookPill" class="save-badge">Webhook ready</span>
-        <a id="paymentLink" class="inline-action" href="http://127.0.0.1:3000/checkout" target="_blank" rel="noopener noreferrer">USDT Pay Studio ↗</a>
+        <a id="paymentLink" class="inline-action" href="https://usdt-payment-verifier.onrender.com/checkout" target="_blank" rel="noopener noreferrer">USDT Pay Studio ↗</a>
+        <button id="logoutBtn" type="button" class="inline-action hidden">Sign out</button>
       </div>
     </header>
 
@@ -164,6 +165,16 @@
         </table>
       </div>
     </section>
+  </div>
+
+  <div id="authModal" class="auth-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <form id="authForm" class="auth-card">
+      <h2 id="authModalTitle">Sign in to InstaGrab Admin</h2>
+      <p class="auth-desc">Enter your <code>ADMIN_API_KEY</code> from Render Environment settings to unlock this remote dashboard.</p>
+      <input id="authKeyInput" class="auth-input" type="password" placeholder="ADMIN_API_KEY" autocomplete="current-password" required />
+      <button id="authSubmitBtn" type="submit" class="btn-primary">Unlock Admin</button>
+      <div id="authError" class="msg error hidden"></div>
+    </form>
   </div>
 
   <div id="toast" class="toast hidden">Saved</div>

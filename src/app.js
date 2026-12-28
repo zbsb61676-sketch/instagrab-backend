@@ -3,8 +3,14 @@ import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ZodError } from 'zod';
-import { createApiKeyAuth, createLocalOrApiKeyAuth } from './middleware/auth.js';
+import {
+  buildAdminSessionCookie,
+  clearAdminSessionCookie,
+  createApiKeyAuth,
+  createLocalOrApiKeyAuth,
+} from './middleware/auth.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
+import { safeEqual } from './utils/crypto.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createExtRouter } from './routes/ext.js';
 import { createLicensesRouter } from './routes/licenses.js';
@@ -69,10 +75,28 @@ export function createApp({ config, repos }) {
   // Signed webhook receiver from USDT Payment Verifier server
   app.use('/webhooks', createWebhooksRouter({ repos, config }));
 
-  // Admin API (local bridge + API-key-protected /api/v1/*)
+  // Admin API (local bridge + session cookie + API-key-protected /api/v1/*)
   const limiter = createRateLimiter({
     windowMs: config.rateLimitWindowMs,
     maxRequests: config.rateLimitMaxRequests,
+  });
+  const authLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 15 });
+  app.post('/admin/auth', authLimiter, (req, res) => {
+    if (!config.adminApiKey) {
+      return res.status(503).json({ error: 'SERVER_MISCONFIGURED', message: 'ADMIN_API_KEY is not configured.' });
+    }
+    const supplied = String(req.body?.apiKey || '').trim();
+    if (!supplied || !safeEqual(supplied, config.adminApiKey)) {
+      return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Invalid admin API key.' });
+    }
+    const secure = config.nodeEnv === 'production';
+    res.set('Set-Cookie', buildAdminSessionCookie(config.adminApiKey, { secure }));
+    return res.json({ ok: true });
+  });
+  app.post('/admin/logout', (_req, res) => {
+    const secure = config.nodeEnv === 'production';
+    res.set('Set-Cookie', clearAdminSessionCookie({ secure }));
+    return res.json({ ok: true });
   });
   const adminRouter = createAdminRouter({ repos, config });
   app.use('/admin/api', limiter, createLocalOrApiKeyAuth(config.adminApiKey), adminRouter);

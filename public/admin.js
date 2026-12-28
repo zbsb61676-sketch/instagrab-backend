@@ -24,11 +24,38 @@
     licensesBody: document.getElementById('licensesBody'),
     reportsBody: document.getElementById('reportsBody'),
     refreshBtn: document.getElementById('refreshBtn'),
+    logoutBtn: document.getElementById('logoutBtn'),
+    authModal: document.getElementById('authModal'),
+    authForm: document.getElementById('authForm'),
+    authKeyInput: document.getElementById('authKeyInput'),
+    authSubmitBtn: document.getElementById('authSubmitBtn'),
+    authError: document.getElementById('authError'),
     toast: document.getElementById('toast'),
   };
 
+  let authLocked = false;
   let configLoaded = false;
   let toastTimer = null;
+
+  function showAuthModal(msg = '') {
+    authLocked = true;
+    els.authModal.classList.remove('hidden');
+    if (msg) {
+      els.authError.textContent = msg;
+      els.authError.classList.remove('hidden');
+    } else {
+      els.authError.classList.add('hidden');
+    }
+    setTimeout(() => els.authKeyInput.focus(), 50);
+  }
+
+  function hideAuthModal(showLogout = true) {
+    authLocked = false;
+    els.authModal.classList.add('hidden');
+    els.authKeyInput.value = '';
+    els.authError.classList.add('hidden');
+    if (showLogout && els.logoutBtn) els.logoutBtn.classList.remove('hidden');
+  }
 
   function toast(text) {
     els.toast.textContent = text;
@@ -45,12 +72,17 @@
   async function api(path, options = {}) {
     const res = await fetch(`/admin/api${path}`, {
       ...options,
+      credentials: 'same-origin',
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         ...(options.headers || {}),
       },
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      showAuthModal();
+      throw new Error(data.message || 'Sign in required.');
+    }
     if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
     return data;
   }
@@ -246,7 +278,43 @@
     }
   });
 
+  els.authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const apiKey = els.authKeyInput.value.trim();
+    if (!apiKey) return;
+    els.authSubmitBtn.disabled = true;
+    els.authError.classList.add('hidden');
+    try {
+      const res = await fetch('/admin/auth', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Invalid admin API key.');
+      hideAuthModal(true);
+      await refresh();
+      toast('Unlocked InstaGrab Admin');
+    } catch (err) {
+      els.authError.textContent = err.message;
+      els.authError.classList.remove('hidden');
+    } finally {
+      els.authSubmitBtn.disabled = false;
+    }
+  });
+
+  if (els.logoutBtn) {
+    els.logoutBtn.addEventListener('click', async () => {
+      await fetch('/admin/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+      els.logoutBtn.classList.add('hidden');
+      showAuthModal();
+    });
+  }
+
   els.refreshBtn.addEventListener('click', refresh);
   refresh();
-  setInterval(refresh, 5000);
+  setInterval(() => {
+    if (!authLocked) refresh();
+  }, 5000);
 })();

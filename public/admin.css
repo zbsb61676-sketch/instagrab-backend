@@ -213,3 +213,38 @@ th { background: var(--shade); font-size: 12px; font-weight: 500; color: var(--i
   border-radius: var(--radius-sm);
   font-size: 13px;
 }
+
+.auth-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(33, 28, 64, 0.45);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 28px;
+  box-shadow: 0 20px 50px rgba(33, 28, 64, 0.22);
+}
+.auth-card h2 { margin: 0 0 6px; font-size: 20px; color: var(--btn-bg); }
+.auth-desc { margin: 0 0 18px; font-size: 13.5px; color: var(--ink-2); }
+.auth-input {
+  width: 100%;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13.5px;
+  color: var(--ink);
+  outline: none;
+}
+.auth-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
