@@ -26,6 +26,7 @@ export function loadConfig(overrides = {}) {
     paymentBuySlug: (env.PAYMENT_BUY_SLUG || 'instagrab-pro').trim(),
     paymentApiKey: (env.PAYMENT_API_KEY || '').trim(),
     paymentWebhookSecret: (env.PAYMENT_WEBHOOK_SECRET || '').trim(),
+    receiptsServerUrl: (env.RECEIPTS_SERVER_URL || '').trim().replace(/\/+$/, ''),
     defaultMaxDevices: parsePositiveInt(env.DEFAULT_MAX_DEVICES, 2, 'DEFAULT_MAX_DEVICES'),
     rateLimitWindowMs: parsePositiveInt(env.RATE_LIMIT_WINDOW_MS, 60_000, 'RATE_LIMIT_WINDOW_MS'),
     rateLimitMaxRequests: parsePositiveInt(env.RATE_LIMIT_MAX_REQUESTS, 120, 'RATE_LIMIT_MAX_REQUESTS'),

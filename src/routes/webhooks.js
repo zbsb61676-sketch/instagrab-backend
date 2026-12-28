@@ -1,8 +1,28 @@
 import { Router } from 'express';
-import { generateLicenseKey, verifyWebhookSignature } from '../utils/crypto.js';
+import { generateLicenseKey, signWebhookPayload, verifyWebhookSignature } from '../utils/crypto.js';
 
 export function createWebhooksRouter({ repos, config }) {
   const router = Router();
+
+  function forwardToReceipts({ deliveryId, eventName, rawBody }) {
+    if (!config.receiptsServerUrl || !config.paymentWebhookSecret || !rawBody) return;
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = signWebhookPayload(config.paymentWebhookSecret, ts, rawBody);
+    fetch(`${config.receiptsServerUrl}/webhooks/usdt-pay`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Id': deliveryId || '',
+        'X-Webhook-Event': eventName || '',
+        'X-Webhook-Timestamp': ts,
+        'X-Webhook-Signature': sig,
+      },
+      body: rawBody,
+      signal: AbortSignal.timeout(8_000),
+    }).catch((err) => {
+      console.warn('[webhook-forward] receipts-data-server failed:', err?.message || err);
+    });
+  }
 
   /**
    * Receives signed HMAC-SHA256 webhooks from your independent USDT Payment Verifier server.
@@ -82,6 +102,8 @@ export function createWebhooksRouter({ repos, config }) {
         received_at: nowIso,
       });
     }
+
+    forwardToReceipts({ deliveryId, eventName, rawBody });
 
     return res.json({ ok: true, event: eventName, licenseKey });
   });

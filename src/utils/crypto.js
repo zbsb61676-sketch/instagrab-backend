@@ -16,6 +16,13 @@ export function generateLicenseKey(prefix = 'IGPRO') {
   return `${prefix}-${seg()}-${seg()}-${seg()}`;
 }
 
+export function signWebhookPayload(secret, timestamp, rawBody) {
+  return (
+    'sha256=' +
+    crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`, 'utf8').digest('hex')
+  );
+}
+
 export function verifyWebhookSignature(secret, timestamp, rawBody, signatureHeader, maxAgeSeconds = 300) {
   if (!secret || !timestamp || !signatureHeader) return false;
   const tsNum = Number(timestamp);
@@ -23,9 +30,7 @@ export function verifyWebhookSignature(secret, timestamp, rawBody, signatureHead
   const nowSec = Math.floor(Date.now() / 1000);
   if (Math.abs(nowSec - tsNum) > maxAgeSeconds) return false;
 
-  const expected =
-    'sha256=' +
-    crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`, 'utf8').digest('hex');
+  const expected = signWebhookPayload(secret, timestamp, rawBody);
   return safeEqual(expected, signatureHeader);
 }
 
