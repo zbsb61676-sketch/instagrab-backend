@@ -1,0 +1,22 @@
+{
+  "name": "instagrab-backend",
+  "version": "1.0.0",
+  "description": "Standalone backend server for InstaGrab Edge extension: licenses, device seats, remote config, error reports, and signed USDT Pay webhook receiver",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js",
+    "keygen": "node -e \"const c=require('node:crypto'); console.log('ADMIN_API_KEY=' + c.randomBytes(24).toString('hex')); console.log('LICENSE_TOKEN_SECRET=' + c.randomBytes(32).toString('hex'));\""
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,98 @@
+import express from 'express';
+import helmet from 'helmet';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ZodError } from 'zod';
+import { createApiKeyAuth, createLocalOrApiKeyAuth } from './middleware/auth.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
+import { createAdminRouter } from './routes/admin.js';
+import { createExtRouter } from './routes/ext.js';
+import { createLicensesRouter } from './routes/licenses.js';
+import { createWebhooksRouter } from './routes/webhooks.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const publicDir = path.resolve(__dirname, '..', 'public');
+
+export function createApp({ config, repos }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'"],
+        },
+      },
+    })
+  );
+
+  // Capture exact raw UTF-8 body for HMAC-SHA256 webhook verification
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
+
+  // Static Coterie UI (Landing, Privacy Policy, Admin)
+  app.use('/static', express.static(publicDir));
+  app.get('/', (req, res) => {
+    if ((req.get('accept') || '').includes('text/html')) {
+      return res.sendFile(path.join(publicDir, 'landing.html'));
+    }
+    return res.json({ service: 'instagrab-backend', status: 'running', health: '/health', landing: '/', privacy: '/privacy', admin: '/admin' });
+  });
+  app.get('/privacy', (_req, res) => res.sendFile(path.join(publicDir, 'privacy.html')));
+  app.get('/admin', (_req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
+
+  // Public health check
+  app.get('/health', (_req, res) => {
+    res.json({
+      service: 'instagrab-backend',
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      webhookConfigured: Boolean(config.paymentWebhookSecret),
+    });
+  });
+
+  // Public extension & license routes
+  app.use('/licenses', createLicensesRouter({ repos, config }));
+  app.use('/ext', createExtRouter({ repos, config }));
+
+  // Signed webhook receiver from USDT Payment Verifier server
+  app.use('/webhooks', createWebhooksRouter({ repos, config }));
+
+  // Admin API (local bridge + API-key-protected /api/v1/*)
+  const limiter = createRateLimiter({
+    windowMs: config.rateLimitWindowMs,
+    maxRequests: config.rateLimitMaxRequests,
+  });
+  const adminRouter = createAdminRouter({ repos, config });
+  app.use('/admin/api', limiter, createLocalOrApiKeyAuth(config.adminApiKey), adminRouter);
+  app.use('/api/v1', limiter, createApiKeyAuth(config.adminApiKey), adminRouter);
+
+  app.use((req, res) => {
+    res.status(404).json({ error: 'NOT_FOUND', message: `Route ${req.method} ${req.path} not found` });
+  });
+
+  app.use((err, _req, res, _next) => {
+    if (err instanceof ZodError) {
+      return res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Request validation failed',
+        details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+    console.error('[instagrab-backend] error:', err);
+    return res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Unexpected server error.' });
+  });
+
+  return app;
+}

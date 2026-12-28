@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InstaGrab Backend — Admin</title>
+  <link rel="stylesheet" href="/static/admin.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+          <circle cx="15" cy="15" r="15" fill="#211c40"></circle>
+          <circle cx="12.5" cy="15" r="5.5" stroke="#ffffff" stroke-width="1.8"></circle>
+          <circle cx="17.5" cy="15" r="5.5" stroke="#8f80f0" stroke-width="1.8"></circle>
+        </svg>
+        <div>
+          <h1>InstaGrab Backend</h1>
+          <p class="sub">Independent extension server · port 4000</p>
+        </div>
+      </div>
+      <div class="top-right">
+        <span id="webhookPill" class="save-badge">Webhook ready</span>
+        <a id="paymentLink" class="inline-action" href="http://127.0.0.1:3000/checkout" target="_blank" rel="noopener noreferrer">USDT Pay Studio ↗</a>
+      </div>
+    </header>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-label">Active licenses</span>
+        <strong id="statLicenses" class="stat-val">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Bound devices</span>
+        <strong id="statDevices" class="stat-val">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Open error reports</span>
+        <strong id="statErrors" class="stat-val">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Total issued</span>
+        <strong id="statTotal" class="stat-val">0</strong>
+      </div>
+    </section>
+
+    <!-- Two-column Coterie Split: Remote Config & Issue Key -->
+    <div class="split">
+      <section class="col">
+        <h2>Extension remote config</h2>
+        <p class="desc">Updates InstaGrab live without resubmitting to Edge Add-ons.</p>
+
+        <div class="group">
+          <div class="row2">
+            <div class="cell">
+              <label for="cfgPrice">Price label</label>
+              <input id="cfgPrice" type="text" placeholder="₹499" />
+            </div>
+            <div class="cell">
+              <label for="cfgVersion">Latest version</label>
+              <input id="cfgVersion" type="text" placeholder="1.1.0" />
+            </div>
+          </div>
+          <div class="cell border-top">
+            <label for="cfgPromo">Promo banner (optional)</label>
+            <input id="cfgPromo" type="text" placeholder="Launch offer — Lifetime PRO" />
+          </div>
+          <div class="cell border-top">
+            <label for="cfgSlug">USDT Pay link slug</label>
+            <input id="cfgSlug" type="text" placeholder="instagrab-pro" />
+          </div>
+        </div>
+
+        <div class="checks">
+          <label><input id="cfgUsdt" type="checkbox" checked /> USDT enabled</label>
+          <label><input id="cfgUpi" type="checkbox" checked /> UPI enabled</label>
+          <label><input id="cfgMaint" type="checkbox" /> Maintenance mode</label>
+        </div>
+
+        <button id="saveCfgBtn" type="button" class="btn-primary">Save remote config</button>
+        <div id="cfgMsg" class="msg hidden"></div>
+      </section>
+
+      <section class="col col-right">
+        <h2>Issue manual license key</h2>
+        <p class="desc">Create a complimentary, promo, or ZapUPI-verified license key.</p>
+
+        <div class="group">
+          <div class="cell">
+            <label for="issueEmail">Buyer email (optional)</label>
+            <input id="issueEmail" type="email" placeholder="buyer@example.com" />
+          </div>
+          <div class="row2 border-top">
+            <div class="cell">
+              <label for="issueSource">Source</label>
+              <select id="issueSource">
+                <option value="manual">Manual / Comp</option>
+                <option value="zapupi">ZapUPI UPI</option>
+                <option value="promo">Promo / Reviewer</option>
+              </select>
+            </div>
+            <div class="cell">
+              <label for="issueMaxDevices">Max devices</label>
+              <input id="issueMaxDevices" type="number" min="1" max="20" value="2" />
+            </div>
+          </div>
+        </div>
+
+        <button id="issueBtn" type="button" class="btn-primary mt">Generate license key</button>
+        <div id="issueMsg" class="msg hidden"></div>
+
+        <h3 class="sub-head">Recent USDT Pay webhooks</h3>
+        <div id="webhookList" class="webhook-list">
+          <div class="hint">No webhooks received yet.</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Bottom Tables -->
+    <section class="band">
+      <div class="section-head">
+        <h2>Licenses &amp; device seats</h2>
+        <button id="refreshBtn" type="button" class="inline-action">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>License key</th>
+              <th>Source</th>
+              <th>Devices</th>
+              <th>Payment</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="licensesBody">
+            <tr><td colspan="6" class="empty">No licenses issued yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="section-head">
+        <h2>Anonymous error reports</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Feature</th>
+              <th>Message</th>
+              <th>Count</th>
+              <th>Version</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="reportsBody">
+            <tr><td colspan="6" class="empty">No error reports yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast hidden">Saved</div>
+  <script src="/static/admin.js"></script>
+</body>
+</html>
