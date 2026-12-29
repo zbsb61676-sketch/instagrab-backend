@@ -25,7 +25,7 @@ describe('server-verified ZapUPI flow', () => {
         const body = JSON.parse(init.body);
         assert.equal(body.zap_key, 'zap-test-key');
         assert.equal(body.amount, 499);
-        assert.match(body.redirect_url, /\/zapupi\/callback\?order_id=IGUPI-/);
+        assert.match(body.redirect_url, /\/zapupi\/callback\?order_id=IGUPI[A-F0-9]{12}$/);
         return new Response(
           JSON.stringify({ status: 'success', txn_id: 'ZAP123', payment_url: 'https://pay.zapupi.com/pay/dyn123' }),
           { status: 200 }

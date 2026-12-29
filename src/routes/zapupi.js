@@ -217,7 +217,7 @@ export function createZapUpiRouter({ repos, config, publicDir, emailService, fet
       }
 
       const parsed = createOrderSchema.parse(req.body || {});
-      const orderId = `IGUPI-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+      const orderId = `IGUPI${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
       const amount = Number(config.zapupiPriceInr).toFixed(2);
       const base = config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
       const redirectUrl = `${base}/zapupi/callback?order_id=${encodeURIComponent(orderId)}`;
