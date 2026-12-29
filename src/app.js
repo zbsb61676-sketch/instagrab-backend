@@ -65,6 +65,11 @@ export function createApp({ config, repos, emailService }) {
     const zipPath = path.join(publicDir, 'downloads', 'instagrab-v1.3.0.zip');
     return res.download(zipPath, 'instagrab-v1.3.0.zip');
   });
+  app.get('/download/android', (_req, res) => {
+    const apkPath = path.join(publicDir, 'downloads', 'InstaGrab.apk');
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    return res.download(apkPath, 'InstaGrab.apk');
+  });
 
   // Public health check
   app.get('/health', (_req, res) => {
