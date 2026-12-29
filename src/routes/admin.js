@@ -37,7 +37,11 @@ const patchReportSchema = z.object({
   resolved: z.boolean(),
 });
 
-export function createAdminRouter({ repos, config }) {
+const testEmailSchema = z.object({
+  to: z.string().trim().email('Enter a valid recipient email.').max(200),
+});
+
+export function createAdminRouter({ repos, config, emailService }) {
   const router = Router();
 
   router.get('/overview', async (_req, res, next) => {
@@ -245,6 +249,32 @@ export function createAdminRouter({ repos, config }) {
         return res.status(404).json({ error: 'NOT_FOUND', message: 'Report not found.' });
       }
       return res.json({ deleted: true });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.post('/email/test', async (req, res, next) => {
+    try {
+      if (!emailService?.isConfigured()) {
+        return res.status(503).json({
+          error: 'EMAIL_NOT_CONFIGURED',
+          message: 'Set RESEND_API_KEY and EMAIL_FROM in environment variables.',
+        });
+      }
+      const { to } = testEmailSchema.parse(req.body || {});
+      const result = await emailService.sendLicenseEmail({
+        to,
+        licenseKey: 'IGPRO-TEST-0000-DEMO',
+        invoiceId: 'test_email_check',
+        paymentNetwork: 'TEST',
+        paymentAmount: '0.00 USDT',
+        paymentFiat: '0.00 INR',
+      });
+      if (!result.sent) {
+        return res.status(502).json({ error: 'EMAIL_SEND_FAILED', message: result.error || 'Send failed' });
+      }
+      return res.json({ sent: true, id: result.id });
     } catch (err) {
       return next(err);
     }

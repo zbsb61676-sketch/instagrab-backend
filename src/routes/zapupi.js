@@ -88,7 +88,7 @@ async function checkZapUpiOrderStatus({ config, orderId, fetchImpl = fetch }) {
   return { ok: res.ok, data };
 }
 
-export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, fetchImpl = fetch }) {
+export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, emailService, fetchImpl = fetch }) {
   const order = await repos.zapupiOrders.get(orderId);
   if (!order) return { found: false, status: 'not_found' };
   if (order.status === 'paid' && order.license_key) {
@@ -170,11 +170,23 @@ export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, fet
 
   const paidOrder = await repos.zapupiOrders.get(orderId);
   forwardZapUpiReceipt({ config, order: paidOrder, licenseKey });
+  if (emailService && paidOrder?.buyer_email && !existingLic) {
+    emailService
+      .sendLicenseEmail({
+        to: paidOrder.buyer_email,
+        licenseKey,
+        invoiceId: orderId,
+        paymentNetwork: 'UPI',
+        paymentAmount: `${paidOrder.amount} INR`,
+        paymentFiat: `${paidOrder.amount} INR`,
+      })
+      .catch(() => {});
+  }
 
   return { found: true, status: 'paid', order: paidOrder, licenseKey };
 }
 
-export function createZapUpiRouter({ repos, config, publicDir, fetchImpl = fetch }) {
+export function createZapUpiRouter({ repos, config, publicDir, emailService, fetchImpl = fetch }) {
   const router = Router();
   const orderLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 15 });
   const statusLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
@@ -265,7 +277,7 @@ export function createZapUpiRouter({ repos, config, publicDir, fetchImpl = fetch
       if (!orderId) {
         return res.status(400).json({ error: 'INVALID_ORDER_ID', message: 'Invalid order ID.' });
       }
-      const result = await confirmAndFulfillZapUpiOrder({ repos, config, orderId, fetchImpl });
+      const result = await confirmAndFulfillZapUpiOrder({ repos, config, orderId, emailService, fetchImpl });
       if (!result.found) {
         return res.status(404).json({ error: 'NOT_FOUND', message: 'Order not found.' });
       }
@@ -285,7 +297,7 @@ export function createZapUpiRouter({ repos, config, publicDir, fetchImpl = fetch
   return router;
 }
 
-export function createZapUpiWebhookHandler({ repos, config, fetchImpl = fetch }) {
+export function createZapUpiWebhookHandler({ repos, config, emailService, fetchImpl = fetch }) {
   return async (req, res) => {
     try {
       const orderId = sanitizeOrderId(req.body?.order_id || req.query?.order_id);
@@ -294,7 +306,7 @@ export function createZapUpiWebhookHandler({ repos, config, fetchImpl = fetch })
       }
 
       // Always respond HTTP 200 within ZapUPI's 10s limit; double-verify against ZapUPI order-status API
-      const result = await confirmAndFulfillZapUpiOrder({ repos, config, orderId, fetchImpl });
+      const result = await confirmAndFulfillZapUpiOrder({ repos, config, orderId, emailService, fetchImpl });
       return res.status(200).json({
         ok: true,
         orderId,

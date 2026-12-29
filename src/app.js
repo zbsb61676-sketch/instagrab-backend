@@ -17,11 +17,13 @@ import { createLicensesRouter } from './routes/licenses.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 import { createZapUpiRouter, createZapUpiWebhookHandler } from './routes/zapupi.js';
 import { createPortalRouter } from './routes/portal.js';
+import { createEmailService } from './services/emailService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(__dirname, '..', 'public');
 
-export function createApp({ config, repos }) {
+export function createApp({ config, repos, emailService }) {
+  const effectiveEmailService = emailService || createEmailService({ config });
   const app = express();
   app.disable('x-powered-by');
   app.use(
@@ -68,6 +70,7 @@ export function createApp({ config, repos }) {
       uptimeSeconds: Math.floor(process.uptime()),
       webhookConfigured: Boolean(config.paymentWebhookSecret),
       zapupiConfigured: Boolean(config.zapupiApiKey),
+      emailConfigured: effectiveEmailService.isConfigured(),
     });
   });
 
@@ -76,10 +79,10 @@ export function createApp({ config, repos }) {
   app.use('/ext', createExtRouter({ repos, config }));
 
   // Signed webhook receiver from USDT Payment Verifier server
-  app.use('/webhooks', createWebhooksRouter({ repos, config }));
+  app.use('/webhooks', createWebhooksRouter({ repos, config, emailService: effectiveEmailService }));
   // Server-verified ZapUPI webhook & hosted checkout routes
-  app.post('/webhooks/zapupi', createZapUpiWebhookHandler({ repos, config }));
-  app.use('/zapupi', createZapUpiRouter({ repos, config, publicDir }));
+  app.post('/webhooks/zapupi', createZapUpiWebhookHandler({ repos, config, emailService: effectiveEmailService }));
+  app.use('/zapupi', createZapUpiRouter({ repos, config, publicDir, emailService: effectiveEmailService }));
   // Buyer self-serve license lookup & device seat manager
   app.use('/portal', createPortalRouter({ repos, publicDir }));
 
@@ -106,7 +109,7 @@ export function createApp({ config, repos }) {
     res.set('Set-Cookie', clearAdminSessionCookie({ secure }));
     return res.json({ ok: true });
   });
-  const adminRouter = createAdminRouter({ repos, config });
+  const adminRouter = createAdminRouter({ repos, config, emailService: effectiveEmailService });
   app.use('/admin/api', limiter, createLocalOrApiKeyAuth(config.adminApiKey), adminRouter);
   app.use('/api/v1', limiter, createApiKeyAuth(config.adminApiKey), adminRouter);
 

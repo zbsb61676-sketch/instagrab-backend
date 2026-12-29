@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { generateLicenseKey, signWebhookPayload, verifyWebhookSignature } from '../utils/crypto.js';
 
-export function createWebhooksRouter({ repos, config }) {
+export function createWebhooksRouter({ repos, config, emailService }) {
   const router = Router();
 
   function forwardToReceipts({ deliveryId, eventName, rawBody }) {
@@ -88,6 +88,18 @@ export function createWebhooksRouter({ repos, config }) {
               created_at: nowIso,
               updated_at: nowIso,
             });
+            if (emailService && data.metadata?.buyerEmail) {
+              emailService
+                .sendLicenseEmail({
+                  to: data.metadata.buyerEmail,
+                  licenseKey,
+                  invoiceId,
+                  paymentNetwork: data.network || 'USDT',
+                  paymentAmount: data.expectedAmount ? `${data.expectedAmount} USDT` : null,
+                  paymentFiat: fiatText,
+                })
+                .catch(() => {});
+            }
           }
         }
       }

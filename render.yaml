@@ -42,3 +42,9 @@ services:
         value: https://pay.zapupi.com
       - key: ZAPUPI_PRICE_INR
         value: "499"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: "InstaGrab <onboarding@resend.dev>"
+      - key: EMAIL_REPLY_TO
+        sync: false
