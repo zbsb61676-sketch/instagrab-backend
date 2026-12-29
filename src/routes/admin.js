@@ -266,7 +266,7 @@ export function createAdminRouter({ repos, config, emailService }) {
       const result = await emailService.sendLicenseEmail({
         to,
         licenseKey: 'IGPRO-TEST-0000-DEMO',
-        invoiceId: 'test_email_check',
+        invoiceId: `test_${Date.now()}`,
         paymentNetwork: 'TEST',
         paymentAmount: '0.00 USDT',
         paymentFiat: '0.00 INR',
