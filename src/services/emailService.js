@@ -106,7 +106,7 @@ export function buildLicenseEmail({
 export function createEmailService({ config, fetchImpl = fetch, logger = console }) {
   const isConfigured = () => Boolean(config.resendApiKey && config.emailFrom);
 
-  async function sendEmail({ to, subject, html, text }) {
+  async function sendEmail({ to, subject, html, text, idempotencyKey = null }) {
     if (!isConfigured()) {
       return { sent: false, skipped: true, reason: 'EMAIL_NOT_CONFIGURED' };
     }
@@ -125,13 +125,18 @@ export function createEmailService({ config, fetchImpl = fetch, logger = console
       body.reply_to = config.emailReplyTo.trim();
     }
 
+    const headers = {
+      Authorization: `Bearer ${config.resendApiKey}`,
+      'Content-Type': 'application/json',
+    };
+    if (idempotencyKey) {
+      headers['Idempotency-Key'] = String(idempotencyKey).slice(0, 256);
+    }
+
     try {
       const res = await fetchImpl('https://api.resend.com/emails', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${config.resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(10_000),
       });
@@ -168,7 +173,8 @@ export function createEmailService({ config, fetchImpl = fetch, logger = console
       portalUrl,
       receiptUrl,
     });
-    return sendEmail({ to, ...msg });
+    const idempotencyKey = invoiceId ? `license-email/${invoiceId}` : null;
+    return sendEmail({ to, idempotencyKey, ...msg });
   }
 
   return {

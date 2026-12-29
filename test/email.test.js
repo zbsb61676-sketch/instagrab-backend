@@ -53,6 +53,7 @@ describe('automatic email delivery service (Resend)', () => {
     assert.equal(res.id, 'email_123');
     assert.equal(captured.url, 'https://api.resend.com/emails');
     assert.equal(captured.headers.Authorization, 'Bearer re_test_key');
+    assert.equal(captured.headers['Idempotency-Key'], 'license-email/inv_123');
     assert.deepEqual(captured.body.to, ['buyer@example.com']);
     assert.match(captured.body.html, /IGPRO-9999-AAAA-BBBB/);
   });
