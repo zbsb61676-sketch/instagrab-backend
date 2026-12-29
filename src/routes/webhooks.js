@@ -4,24 +4,30 @@ import { generateLicenseKey, signWebhookPayload, verifyWebhookSignature } from '
 export function createWebhooksRouter({ repos, config, emailService }) {
   const router = Router();
 
-  function forwardToReceipts({ deliveryId, eventName, rawBody }) {
-    if (!config.receiptsServerUrl || !config.paymentWebhookSecret || !rawBody) return;
+  async function forwardToReceipts({ deliveryId, eventName, rawBody }) {
+    if (!config.receiptsServerUrl || !config.paymentWebhookSecret || !rawBody) return null;
     const ts = String(Math.floor(Date.now() / 1000));
     const sig = signWebhookPayload(config.paymentWebhookSecret, ts, rawBody);
-    fetch(`${config.receiptsServerUrl}/webhooks/usdt-pay`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Webhook-Id': deliveryId || '',
-        'X-Webhook-Event': eventName || '',
-        'X-Webhook-Timestamp': ts,
-        'X-Webhook-Signature': sig,
-      },
-      body: rawBody,
-      signal: AbortSignal.timeout(8_000),
-    }).catch((err) => {
+    try {
+      const res = await fetch(`${config.receiptsServerUrl}/webhooks/usdt-pay`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Webhook-Id': deliveryId || '',
+          'X-Webhook-Event': eventName || '',
+          'X-Webhook-Timestamp': ts,
+          'X-Webhook-Signature': sig,
+        },
+        body: rawBody,
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => null);
+      return body?.receiptUrl || null;
+    } catch (err) {
       console.warn('[webhook-forward] receipts-data-server failed:', err?.message || err);
-    });
+      return null;
+    }
   }
 
   /**
@@ -57,12 +63,14 @@ export function createWebhooksRouter({ repos, config, emailService }) {
       const data = req.body?.data || {};
       const invoiceId = data.invoiceId || null;
       let licenseKey = null;
+      let alreadyIssued = false;
       const nowIso = new Date().toISOString();
 
       if (eventName === 'invoice.paid' || eventName === 'invoice.paid_late') {
         const existingByInv = invoiceId ? await repos.licenses.getByInvoice(invoiceId) : null;
         if (existingByInv) {
           licenseKey = existingByInv.license_key;
+          alreadyIssued = true;
         } else {
           const deliveredKey =
             data.delivery?.type === 'keys' && data.delivery?.content
@@ -88,18 +96,8 @@ export function createWebhooksRouter({ repos, config, emailService }) {
               created_at: nowIso,
               updated_at: nowIso,
             });
-            if (emailService && data.metadata?.buyerEmail) {
-              emailService
-                .sendLicenseEmail({
-                  to: data.metadata.buyerEmail,
-                  licenseKey,
-                  invoiceId,
-                  paymentNetwork: data.network || 'USDT',
-                  paymentAmount: data.expectedAmount ? `${data.expectedAmount} USDT` : null,
-                  paymentFiat: fiatText,
-                })
-                .catch(() => {});
-            }
+          } else {
+            alreadyIssued = true;
           }
         }
       }
@@ -114,9 +112,33 @@ export function createWebhooksRouter({ repos, config, emailService }) {
         });
       }
 
-      forwardToReceipts({ deliveryId, eventName, rawBody });
+      const receiptUrl = await forwardToReceipts({ deliveryId, eventName, rawBody });
 
-      return res.json({ ok: true, event: eventName, licenseKey });
+      if (
+        (eventName === 'invoice.paid' || eventName === 'invoice.paid_late') &&
+        licenseKey &&
+        emailService &&
+        data.metadata?.buyerEmail &&
+        !alreadyIssued
+      ) {
+        const fiatText =
+          data.fiatAmount && data.fiatCurrency
+            ? `${data.fiatAmount} ${data.fiatCurrency}`
+            : null;
+        emailService
+          .sendLicenseEmail({
+            to: data.metadata.buyerEmail,
+            licenseKey,
+            invoiceId,
+            paymentNetwork: data.network || 'USDT',
+            paymentAmount: data.expectedAmount ? `${data.expectedAmount} USDT` : null,
+            paymentFiat: fiatText,
+            receiptUrl,
+          })
+          .catch(() => {});
+      }
+
+      return res.json({ ok: true, event: eventName, licenseKey, receiptUrl });
     } catch (err) {
       return next(err);
     }

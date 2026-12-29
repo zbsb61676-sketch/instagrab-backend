@@ -7,6 +7,8 @@
   const failedView = document.getElementById('failedView');
   const deliveryCode = document.getElementById('deliveryCode');
   const copyKeyBtn = document.getElementById('copyKeyBtn');
+  const receiptWrap = document.getElementById('receiptWrap');
+  const receiptLink = document.getElementById('receiptLink');
 
   orderIdText.textContent = orderId || 'Missing';
 
@@ -50,6 +52,10 @@
       if (data.status === 'paid' && data.licenseKey) {
         clearInterval(timer);
         deliveryCode.textContent = data.licenseKey;
+        if (data.receiptUrl && receiptWrap && receiptLink) {
+          receiptLink.href = data.receiptUrl;
+          receiptWrap.classList.remove('hidden');
+        }
         show(paidView);
         return;
       }

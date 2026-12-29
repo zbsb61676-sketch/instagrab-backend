@@ -21,8 +21,8 @@ function normalizeZapStatus(payload) {
   return 'pending';
 }
 
-function forwardZapUpiReceipt({ config, order, licenseKey }) {
-  if (!config.receiptsServerUrl || !config.paymentWebhookSecret) return;
+async function forwardZapUpiReceipt({ config, order, licenseKey }) {
+  if (!config.receiptsServerUrl || !config.paymentWebhookSecret) return null;
   const nowIso = new Date().toISOString();
   const deliveryId = `wh_zapupi_${order.order_id}`;
   const rawBody = JSON.stringify({
@@ -55,20 +55,26 @@ function forwardZapUpiReceipt({ config, order, licenseKey }) {
   });
   const ts = String(Math.floor(Date.now() / 1000));
   const sig = signWebhookPayload(config.paymentWebhookSecret, ts, rawBody);
-  fetch(`${config.receiptsServerUrl}/webhooks/usdt-pay`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Webhook-Id': deliveryId,
-      'X-Webhook-Event': 'invoice.paid',
-      'X-Webhook-Timestamp': ts,
-      'X-Webhook-Signature': sig,
-    },
-    body: rawBody,
-    signal: AbortSignal.timeout(8_000),
-  }).catch((err) => {
+  try {
+    const res = await fetch(`${config.receiptsServerUrl}/webhooks/usdt-pay`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Id': deliveryId,
+        'X-Webhook-Event': 'invoice.paid',
+        'X-Webhook-Timestamp': ts,
+        'X-Webhook-Signature': sig,
+      },
+      body: rawBody,
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null);
+    return body?.receiptUrl || null;
+  } catch (err) {
     console.warn('[zapupi-receipt-forward] failed:', err?.message || err);
-  });
+    return null;
+  }
 }
 
 async function checkZapUpiOrderStatus({ config, orderId, fetchImpl = fetch }) {
@@ -169,7 +175,7 @@ export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, ema
   }
 
   const paidOrder = await repos.zapupiOrders.get(orderId);
-  forwardZapUpiReceipt({ config, order: paidOrder, licenseKey });
+  const receiptUrl = await forwardZapUpiReceipt({ config, order: paidOrder, licenseKey });
   if (emailService && paidOrder?.buyer_email && !existingLic) {
     emailService
       .sendLicenseEmail({
@@ -179,11 +185,12 @@ export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, ema
         paymentNetwork: 'UPI',
         paymentAmount: `${paidOrder.amount} INR`,
         paymentFiat: `${paidOrder.amount} INR`,
+        receiptUrl,
       })
       .catch(() => {});
   }
 
-  return { found: true, status: 'paid', order: paidOrder, licenseKey };
+  return { found: true, status: 'paid', order: paidOrder, licenseKey, receiptUrl };
 }
 
 export function createZapUpiRouter({ repos, config, publicDir, emailService, fetchImpl = fetch }) {
@@ -288,6 +295,7 @@ export function createZapUpiRouter({ repos, config, publicDir, emailService, fet
         amount: result.order?.amount || null,
         utr: result.status === 'paid' ? (result.order?.utr || null) : null,
         licenseKey: result.status === 'paid' ? result.licenseKey : null,
+        receiptUrl: result.status === 'paid' ? (result.receiptUrl || null) : null,
       });
     } catch (err) {
       return next(err);
