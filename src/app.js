@@ -16,6 +16,7 @@ import { createExtRouter } from './routes/ext.js';
 import { createLicensesRouter } from './routes/licenses.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 import { createZapUpiRouter, createZapUpiWebhookHandler } from './routes/zapupi.js';
+import { createPortalRouter } from './routes/portal.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(__dirname, '..', 'public');
@@ -79,6 +80,8 @@ export function createApp({ config, repos }) {
   // Server-verified ZapUPI webhook & hosted checkout routes
   app.post('/webhooks/zapupi', createZapUpiWebhookHandler({ repos, config }));
   app.use('/zapupi', createZapUpiRouter({ repos, config, publicDir }));
+  // Buyer self-serve license lookup & device seat manager
+  app.use('/portal', createPortalRouter({ repos, publicDir }));
 
   // Admin API (local bridge + session cookie + API-key-protected /api/v1/*)
   const limiter = createRateLimiter({
