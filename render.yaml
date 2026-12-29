@@ -36,3 +36,9 @@ services:
         sync: false
       - key: LICENSE_TOKEN_SECRET
         sync: false
+      - key: ZAPUPI_API_KEY
+        sync: false
+      - key: ZAPUPI_BASE_URL
+        value: https://pay.zapupi.com
+      - key: ZAPUPI_PRICE_INR
+        value: "499"

@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS extension_config (
   maintenance_message TEXT,
   usdt_enabled INTEGER NOT NULL DEFAULT 1,
   upi_enabled INTEGER NOT NULL DEFAULT 1,
-  upi_url TEXT NOT NULL DEFAULT 'https://pay.zapupi.com/s/SPL355430',
+  upi_url TEXT NOT NULL DEFAULT 'https://instagrab-backend.onrender.com/zapupi/pay',
   selectors_json TEXT,
   updated_at TEXT NOT NULL
 );
@@ -67,6 +67,20 @@ CREATE TABLE IF NOT EXISTS extension_error_reports (
   last_seen_at TEXT NOT NULL,
   resolved INTEGER NOT NULL DEFAULT 0,
   UNIQUE (feature, error_code, message, extension_version)
+);
+
+CREATE TABLE IF NOT EXISTS zapupi_orders (
+  order_id TEXT PRIMARY KEY,
+  txn_id TEXT,
+  amount TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  utr TEXT,
+  buyer_email TEXT,
+  license_key TEXT,
+  payment_url TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  paid_at TEXT
 );
 `;
 

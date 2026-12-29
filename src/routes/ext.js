@@ -41,7 +41,7 @@ export function serializeConfig(row, paymentServerUrl) {
     maintenanceMessage: row.maintenance_message || null,
     usdtEnabled: Boolean(row.usdt_enabled),
     upiEnabled: Boolean(row.upi_enabled),
-    upiUrl: row.upi_url || 'https://pay.zapupi.com/s/SPL355430',
+    upiUrl: row.upi_url || 'https://instagrab-backend.onrender.com/zapupi/pay',
     selectors,
     updatedAt: row.updated_at,
   };

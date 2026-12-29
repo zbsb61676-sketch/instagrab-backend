@@ -5,6 +5,7 @@ export function createRepositories(db) {
   const WEBHOOK_EVENTS = t('webhook_events');
   const EXT_CONFIG = t('extension_config');
   const ERROR_REPORTS = t('extension_error_reports');
+  const ZAPUPI_ORDERS = t('zapupi_orders');
 
   return {
     licenses: {
@@ -183,6 +184,60 @@ export function createRepositories(db) {
         ).changes > 0,
       delete: async (id) =>
         (await db.run(`DELETE FROM ${ERROR_REPORTS} WHERE id = ?`, Number(id))).changes > 0,
+    },
+    zapupiOrders: {
+      get: (orderId) => db.get(`SELECT * FROM ${ZAPUPI_ORDERS} WHERE order_id = ?`, orderId),
+      insert: (order) =>
+        db.run(
+          `INSERT INTO ${ZAPUPI_ORDERS} (
+            order_id, txn_id, amount, status, utr, buyer_email, license_key, payment_url, created_at, updated_at, paid_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          order.order_id,
+          order.txn_id ?? null,
+          String(order.amount),
+          order.status || 'pending',
+          order.utr ?? null,
+          order.buyer_email ?? null,
+          order.license_key ?? null,
+          order.payment_url ?? null,
+          order.created_at,
+          order.updated_at,
+          order.paid_at ?? null
+        ),
+      markPaid: async (orderId, { txnId, utr, licenseKey, nowIso }) =>
+        (
+          await db.run(
+            `UPDATE ${ZAPUPI_ORDERS}
+            SET status = 'paid',
+                txn_id = COALESCE(?, txn_id),
+                utr = COALESCE(?, utr),
+                license_key = COALESCE(?, license_key),
+                paid_at = COALESCE(paid_at, ?),
+                updated_at = ?
+            WHERE order_id = ?`,
+            txnId ?? null,
+            utr ?? null,
+            licenseKey ?? null,
+            nowIso,
+            nowIso,
+            orderId
+          )
+        ).changes > 0,
+      markFailed: async (orderId, { txnId, nowIso }) =>
+        (
+          await db.run(
+            `UPDATE ${ZAPUPI_ORDERS}
+            SET status = 'failed',
+                txn_id = COALESCE(?, txn_id),
+                updated_at = ?
+            WHERE order_id = ? AND status = 'pending'`,
+            txnId ?? null,
+            nowIso,
+            orderId
+          )
+        ).changes > 0,
+      list: (limit = 50) =>
+        db.all(`SELECT * FROM ${ZAPUPI_ORDERS} ORDER BY created_at DESC LIMIT ?`, Number(limit)),
     },
     stats: async () => {
       const row = await db.get(

@@ -1,0 +1,308 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { Router } from 'express';
+import { z } from 'zod';
+import { createRateLimiter } from '../middleware/rateLimit.js';
+import { generateLicenseKey, signWebhookPayload } from '../utils/crypto.js';
+
+const createOrderSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.').max(200).optional().or(z.literal('')),
+  mobile: z.string().trim().regex(/^\d{10}$/, 'Enter a valid 10-digit mobile number.').optional().or(z.literal('')),
+});
+
+function sanitizeOrderId(raw) {
+  return String(raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+}
+
+function normalizeZapStatus(payload) {
+  const s = String(payload?.payment_status || payload?.status || '').trim().toLowerCase();
+  if (s === 'success' || s === 'paid' || s === 'completed') return 'success';
+  if (s === 'failed' || s === 'failure' || s === 'cancelled' || s === 'canceled' || s === 'expired') return 'failed';
+  return 'pending';
+}
+
+function forwardZapUpiReceipt({ config, order, licenseKey }) {
+  if (!config.receiptsServerUrl || !config.paymentWebhookSecret) return;
+  const nowIso = new Date().toISOString();
+  const deliveryId = `wh_zapupi_${order.order_id}`;
+  const rawBody = JSON.stringify({
+    id: deliveryId,
+    event: 'invoice.paid',
+    createdAt: nowIso,
+    data: {
+      invoiceId: order.order_id,
+      externalOrderId: order.txn_id || order.order_id,
+      network: 'UPI',
+      expectedAmount: null,
+      baseAmount: null,
+      fiatCurrency: 'INR',
+      fiatAmount: String(order.amount),
+      exchangeRate: null,
+      status: 'paid',
+      txHash: order.utr || order.txn_id || null,
+      paidAt: order.paid_at || nowIso,
+      metadata: {
+        paymentLinkSlug: 'instagrab-pro',
+        productTitle: 'InstaGrab PRO (Lifetime)',
+        buyerEmail: order.buyer_email || null,
+      },
+      delivery: {
+        type: 'keys',
+        unlocked: true,
+        content: licenseKey,
+      },
+    },
+  });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = signWebhookPayload(config.paymentWebhookSecret, ts, rawBody);
+  fetch(`${config.receiptsServerUrl}/webhooks/usdt-pay`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Webhook-Id': deliveryId,
+      'X-Webhook-Event': 'invoice.paid',
+      'X-Webhook-Timestamp': ts,
+      'X-Webhook-Signature': sig,
+    },
+    body: rawBody,
+    signal: AbortSignal.timeout(8_000),
+  }).catch((err) => {
+    console.warn('[zapupi-receipt-forward] failed:', err?.message || err);
+  });
+}
+
+async function checkZapUpiOrderStatus({ config, orderId, fetchImpl = fetch }) {
+  const res = await fetchImpl(`${config.zapupiBaseUrl}/api/order-status`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Api-Key': config.zapupiApiKey,
+    },
+    body: JSON.stringify({
+      zap_key: config.zapupiApiKey,
+      order_id: orderId,
+    }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
+
+export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, fetchImpl = fetch }) {
+  const order = await repos.zapupiOrders.get(orderId);
+  if (!order) return { found: false, status: 'not_found' };
+  if (order.status === 'paid' && order.license_key) {
+    return { found: true, status: 'paid', order, licenseKey: order.license_key };
+  }
+  if (!config.zapupiApiKey) {
+    return { found: true, status: order.status, order, licenseKey: null };
+  }
+
+  let check;
+  try {
+    check = await checkZapUpiOrderStatus({ config, orderId, fetchImpl });
+  } catch (err) {
+    console.warn('[zapupi] status check error:', err?.message || err);
+    return { found: true, status: order.status, order, licenseKey: null };
+  }
+
+  const normalized = normalizeZapStatus(check.data);
+  const nowIso = new Date().toISOString();
+
+  if (normalized === 'failed') {
+    await repos.zapupiOrders.markFailed(orderId, {
+      txnId: check.data?.txn_id || null,
+      nowIso,
+    });
+    const updated = await repos.zapupiOrders.get(orderId);
+    return { found: true, status: 'failed', order: updated, licenseKey: null };
+  }
+
+  if (normalized !== 'success') {
+    return { found: true, status: order.status, order, licenseKey: null };
+  }
+
+  // Strictly verify paid amount matches or exceeds our order amount when reported
+  const reportedAmount = Number(check.data?.pay_amount ?? check.data?.amount ?? order.amount);
+  const expectedAmount = Number(order.amount);
+  if (Number.isFinite(reportedAmount) && Number.isFinite(expectedAmount) && reportedAmount + 0.01 < expectedAmount) {
+    console.warn(`[zapupi] underpaid order ${orderId}: expected ${expectedAmount}, got ${reportedAmount}`);
+    return { found: true, status: 'pending', order, licenseKey: null };
+  }
+
+  // Idempotent license issuance
+  let existingLic = await repos.licenses.getByInvoice(orderId);
+  let licenseKey = existingLic?.license_key || order.license_key || generateLicenseKey('IGPRO');
+
+  if (!existingLic && !(await repos.licenses.get(licenseKey))) {
+    await repos.licenses.insert({
+      license_key: licenseKey,
+      invoice_id: orderId,
+      source: 'zapupi',
+      plan: 'lifetime',
+      buyer_email: order.buyer_email || null,
+      payment_network: 'UPI',
+      payment_amount: `${order.amount} INR`,
+      payment_fiat: `${order.amount} INR`,
+      max_devices: config.defaultMaxDevices,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+  }
+
+  await repos.zapupiOrders.markPaid(orderId, {
+    txnId: check.data?.txn_id || null,
+    utr: check.data?.utr ? String(check.data.utr).trim() : null,
+    licenseKey,
+    nowIso,
+  });
+
+  const deliveryId = `wh_zapupi_${orderId}`;
+  if (!(await repos.webhooks.get(deliveryId))) {
+    await repos.webhooks.insert({
+      delivery_id: deliveryId,
+      event_type: 'zapupi.payment.success',
+      invoice_id: orderId,
+      license_key: licenseKey,
+      received_at: nowIso,
+    });
+  }
+
+  const paidOrder = await repos.zapupiOrders.get(orderId);
+  forwardZapUpiReceipt({ config, order: paidOrder, licenseKey });
+
+  return { found: true, status: 'paid', order: paidOrder, licenseKey };
+}
+
+export function createZapUpiRouter({ repos, config, publicDir, fetchImpl = fetch }) {
+  const router = Router();
+  const orderLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 15 });
+  const statusLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
+
+  router.get('/pay', (_req, res) => {
+    res.sendFile(path.join(publicDir, 'zapupi-pay.html'));
+  });
+
+  router.get('/callback', (_req, res) => {
+    res.sendFile(path.join(publicDir, 'zapupi-callback.html'));
+  });
+
+  router.get('/info', (_req, res) => {
+    res.json({
+      enabled: Boolean(config.zapupiApiKey),
+      priceInr: config.zapupiPriceInr,
+      productTitle: 'InstaGrab PRO (Lifetime)',
+    });
+  });
+
+  router.post('/create-order', orderLimiter, async (req, res, next) => {
+    try {
+      if (!config.zapupiApiKey) {
+        return res.status(503).json({
+          error: 'ZAPUPI_NOT_CONFIGURED',
+          message: 'ZAPUPI_API_KEY is not configured on the server.',
+        });
+      }
+
+      const parsed = createOrderSchema.parse(req.body || {});
+      const orderId = `IGUPI-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+      const amount = Number(config.zapupiPriceInr).toFixed(2);
+      const base = config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
+      const redirectUrl = `${base}/zapupi/callback?order_id=${encodeURIComponent(orderId)}`;
+      const nowIso = new Date().toISOString();
+
+      const body = {
+        zap_key: config.zapupiApiKey,
+        order_id: orderId,
+        amount: Number(amount),
+        redirect_url: redirectUrl,
+      };
+      if (parsed.mobile) body.customer_mobile = parsed.mobile;
+
+      const apiRes = await fetchImpl(`${config.zapupiBaseUrl}/api/create-order`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Api-Key': config.zapupiApiKey,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const data = await apiRes.json().catch(() => ({}));
+      const paymentUrl = data?.payment_url || data?.result?.payment_url || data?.data?.payment_url || null;
+
+      if (!apiRes.ok || !paymentUrl) {
+        console.error('[zapupi] create-order failed:', apiRes.status, data);
+        return res.status(502).json({
+          error: 'GATEWAY_ERROR',
+          message: data?.message || 'Could not start UPI payment. Please try again.',
+        });
+      }
+
+      await repos.zapupiOrders.insert({
+        order_id: orderId,
+        txn_id: data?.txn_id || data?.data?.txn_id || null,
+        amount,
+        status: 'pending',
+        utr: null,
+        buyer_email: parsed.email || null,
+        license_key: null,
+        payment_url: paymentUrl,
+        created_at: nowIso,
+        updated_at: nowIso,
+        paid_at: null,
+      });
+
+      return res.status(201).json({ orderId, amount, paymentUrl });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.get('/status/:orderId', statusLimiter, async (req, res, next) => {
+    try {
+      const orderId = sanitizeOrderId(req.params.orderId);
+      if (!orderId) {
+        return res.status(400).json({ error: 'INVALID_ORDER_ID', message: 'Invalid order ID.' });
+      }
+      const result = await confirmAndFulfillZapUpiOrder({ repos, config, orderId, fetchImpl });
+      if (!result.found) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Order not found.' });
+      }
+      res.set('Cache-Control', 'no-store');
+      return res.json({
+        orderId,
+        status: result.status,
+        amount: result.order?.amount || null,
+        utr: result.status === 'paid' ? (result.order?.utr || null) : null,
+        licenseKey: result.status === 'paid' ? result.licenseKey : null,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  return router;
+}
+
+export function createZapUpiWebhookHandler({ repos, config, fetchImpl = fetch }) {
+  return async (req, res) => {
+    try {
+      const orderId = sanitizeOrderId(req.body?.order_id || req.query?.order_id);
+      if (!orderId) {
+        return res.status(200).json({ ok: true, ignored: true });
+      }
+
+      // Always respond HTTP 200 within ZapUPI's 10s limit; double-verify against ZapUPI order-status API
+      const result = await confirmAndFulfillZapUpiOrder({ repos, config, orderId, fetchImpl });
+      return res.status(200).json({
+        ok: true,
+        orderId,
+        status: result.status,
+      });
+    } catch (err) {
+      console.error('[zapupi-webhook] error:', err?.message || err);
+      return res.status(200).json({ ok: true, error: 'handled' });
+    }
+  };
+}
