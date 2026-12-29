@@ -17,6 +17,7 @@ import { createLicensesRouter } from './routes/licenses.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 import { createZapUpiRouter, createZapUpiWebhookHandler } from './routes/zapupi.js';
 import { createPortalRouter } from './routes/portal.js';
+import { createStatusRouter } from './routes/status.js';
 import { createEmailService } from './services/emailService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -89,6 +90,8 @@ export function createApp({ config, repos, emailService }) {
   app.use('/zapupi', createZapUpiRouter({ repos, config, publicDir, emailService: effectiveEmailService }));
   // Buyer self-serve license lookup & device seat manager
   app.use('/portal', createPortalRouter({ repos, publicDir }));
+  // Public live system status page
+  app.use('/status', createStatusRouter({ config, emailService: effectiveEmailService, publicDir }));
 
   // Admin API (local bridge + session cookie + API-key-protected /api/v1/*)
   const limiter = createRateLimiter({
