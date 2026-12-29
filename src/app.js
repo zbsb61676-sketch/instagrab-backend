@@ -60,6 +60,10 @@ export function createApp({ config, repos, emailService }) {
   });
   app.get('/privacy', (_req, res) => res.sendFile(path.join(publicDir, 'privacy.html')));
   app.get('/admin', (_req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
+  app.get('/download', (_req, res) => {
+    const zipPath = path.join(publicDir, 'downloads', 'instagrab-v1.3.0.zip');
+    return res.download(zipPath, 'instagrab-v1.3.0.zip');
+  });
 
   // Public health check
   app.get('/health', (_req, res) => {
