@@ -26,7 +26,7 @@
 
       if (cfg.latestVersion) {
         const pill = document.getElementById('version-pill');
-        if (pill) pill.textContent = `Microsoft Edge Extension • v${cfg.latestVersion}`;
+        if (pill) pill.textContent = `Edge, Chrome, Brave & Opera • v${cfg.latestVersion}`;
       }
 
       if (cfg.buyUrl) {

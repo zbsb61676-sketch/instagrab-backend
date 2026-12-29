@@ -7,19 +7,19 @@ import { createRepositories } from '../src/db/repositories.js';
 import { createZapUpiRouter, createZapUpiWebhookHandler } from '../src/routes/zapupi.js';
 
 describe('server-verified ZapUPI flow', () => {
-  it('blocks spoofed success webhooks, issues IGPRO key only after order-status confirms Success, and stays idempotent', async () => {
+  it('ignores API envelope status=success, requires real data.status=Success + UTR, and stays idempotent', async () => {
     const config = loadConfig({
       DATABASE_PATH: ':memory:',
       ADMIN_API_KEY: 'ig-admin',
       LICENSE_TOKEN_SECRET: 'ig-token',
       ZAPUPI_API_KEY: 'zap-test-key',
       ZAPUPI_PRICE_INR: '499',
-      PUBLIC_BASE_URL: 'https://instagrab-backend.onrender.com',
+      PUBLIC_BASE_URL: 'https://instagrab.whatsaapapiservice.in',
     });
     const db = await openDatabase(':memory:');
     const repos = createRepositories(db);
 
-    let mockOrderStatus = 'Failed';
+    let mockResponse = { status: 'success', data: { status: 'Pending', pay_amount: '499.00', utr: null } };
     const mockFetch = async (url, init) => {
       if (url.endsWith('/api/create-order')) {
         const body = JSON.parse(init.body);
@@ -32,16 +32,7 @@ describe('server-verified ZapUPI flow', () => {
         );
       }
       if (url.endsWith('/api/order-status')) {
-        return new Response(
-          JSON.stringify({
-            status: 'success',
-            payment_status: mockOrderStatus,
-            txn_id: 'ZAP123',
-            pay_amount: '499.00',
-            utr: mockOrderStatus === 'Success' ? '123456789012' : '',
-          }),
-          { status: 200 }
-        );
+        return new Response(JSON.stringify(mockResponse), { status: 200 });
       }
       throw new Error(`Unexpected fetch: ${url}`);
     };
@@ -66,7 +57,21 @@ describe('server-verified ZapUPI flow', () => {
       const { orderId, paymentUrl } = await createRes.json();
       assert.equal(paymentUrl, 'https://pay.zapupi.com/pay/dyn123');
 
-      // 2. Spoofed "Success" webhook while ZapUPI order-status says "Failed" -> NO key!
+      // 2. Outer envelope status="success" with data.status="Pending" MUST stay pending (NO key!)
+      const pendSt = await fetch(`${base}/zapupi/status/${orderId}`).then((r) => r.json());
+      assert.equal(pendSt.status, 'pending');
+      assert.equal(pendSt.licenseKey, null);
+      assert.equal((await repos.licenses.list()).length, 0);
+
+      // 3. Outer envelope status="success" with data.status="Success" but NO UTR MUST stay pending!
+      mockResponse = { status: 'success', data: { status: 'Success', pay_amount: '499.00', utr: '' } };
+      const noUtrSt = await fetch(`${base}/zapupi/status/${orderId}`).then((r) => r.json());
+      assert.equal(noUtrSt.status, 'pending');
+      assert.equal(noUtrSt.licenseKey, null);
+      assert.equal((await repos.licenses.list()).length, 0);
+
+      // 4. Spoofed "Success" webhook while ZapUPI data.status says "Failed" -> marks failed, NO key!
+      mockResponse = { status: 'success', data: { status: 'Failed', txn_id: 'ZAP123', utr: '' } };
       const spoofWh = await fetch(`${base}/webhooks/zapupi`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -76,19 +81,17 @@ describe('server-verified ZapUPI flow', () => {
       assert.equal(spoofWh.status, 'failed');
       assert.equal((await repos.licenses.list()).length, 0);
 
-      // 3. Status endpoint returns failed and null licenseKey
-      const stFail = await fetch(`${base}/zapupi/status/${orderId}`).then((r) => r.json());
-      assert.equal(stFail.status, 'failed');
-      assert.equal(stFail.licenseKey, null);
-
-      // 4. Create a second order where ZapUPI confirms real Success
+      // 5. Real Success WITH valid UTR -> marks paid & mints 1 real key idempotently
       const { orderId: orderId2 } = await fetch(`${base}/zapupi/create-order`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       }).then((r) => r.json());
 
-      mockOrderStatus = 'Success';
+      mockResponse = {
+        status: 'success',
+        data: { status: 'Success', txn_id: 'ZAP456', pay_amount: '499.00', utr: '403521678912' },
+      };
       const okWh = await fetch(`${base}/webhooks/zapupi`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -98,6 +101,7 @@ describe('server-verified ZapUPI flow', () => {
 
       const stPaid = await fetch(`${base}/zapupi/status/${orderId2}`).then((r) => r.json());
       assert.equal(stPaid.status, 'paid');
+      assert.equal(stPaid.utr, '403521678912');
       assert.match(stPaid.licenseKey, /^IGPRO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
 
       // Duplicate webhook does not mint a second license

@@ -14,10 +14,29 @@ function sanitizeOrderId(raw) {
   return String(raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 }
 
+function extractZapPayloadData(payload) {
+  if (payload?.data && typeof payload.data === 'object') return payload.data;
+  if (payload?.result && typeof payload.result === 'object') return payload.result;
+  return payload || {};
+}
+
 function normalizeZapStatus(payload) {
-  const s = String(payload?.payment_status || payload?.status || '').trim().toLowerCase();
+  // NEVER trust top-level payload.status — ZapUPI sets {"status":"success","data":{"status":"Pending"}}
+  // to mean the API HTTP call succeeded, NOT that the payment succeeded!
+  const raw =
+    payload?.payment_status ??
+    payload?.txn_status ??
+    payload?.data?.payment_status ??
+    payload?.data?.txn_status ??
+    payload?.data?.status ??
+    payload?.result?.payment_status ??
+    payload?.result?.status ??
+    '';
+  const s = String(raw || '').trim().toLowerCase();
   if (s === 'success' || s === 'paid' || s === 'completed') return 'success';
-  if (s === 'failed' || s === 'failure' || s === 'cancelled' || s === 'canceled' || s === 'expired') return 'failed';
+  if (s === 'failed' || s === 'failure' || s === 'cancelled' || s === 'canceled' || s === 'expired' || s === 'timeout') {
+    return 'failed';
+  }
   return 'pending';
 }
 
@@ -112,12 +131,16 @@ export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, ema
     return { found: true, status: order.status, order, licenseKey: null };
   }
 
+  const d = extractZapPayloadData(check.data);
   const normalized = normalizeZapStatus(check.data);
   const nowIso = new Date().toISOString();
+  const txnId = d?.txn_id || check.data?.txn_id || null;
+  const utrRaw = d?.utr ?? check.data?.utr ?? '';
+  const utr = String(utrRaw || '').trim();
 
   if (normalized === 'failed') {
     await repos.zapupiOrders.markFailed(orderId, {
-      txnId: check.data?.txn_id || null,
+      txnId,
       nowIso,
     });
     const updated = await repos.zapupiOrders.get(orderId);
@@ -128,8 +151,14 @@ export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, ema
     return { found: true, status: order.status, order, licenseKey: null };
   }
 
+  // Require a real non-empty bank UTR / RRN before ever issuing a license key
+  if (!utr || utr.length < 6) {
+    console.warn(`[zapupi] order ${orderId} reported Success without a valid UTR — keeping pending`);
+    return { found: true, status: 'pending', order, licenseKey: null };
+  }
+
   // Strictly verify paid amount matches or exceeds our order amount when reported
-  const reportedAmount = Number(check.data?.pay_amount ?? check.data?.amount ?? order.amount);
+  const reportedAmount = Number(d?.pay_amount ?? d?.amount ?? check.data?.pay_amount ?? check.data?.amount ?? order.amount);
   const expectedAmount = Number(order.amount);
   if (Number.isFinite(reportedAmount) && Number.isFinite(expectedAmount) && reportedAmount + 0.01 < expectedAmount) {
     console.warn(`[zapupi] underpaid order ${orderId}: expected ${expectedAmount}, got ${reportedAmount}`);
@@ -157,8 +186,8 @@ export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, ema
   }
 
   await repos.zapupiOrders.markPaid(orderId, {
-    txnId: check.data?.txn_id || null,
-    utr: check.data?.utr ? String(check.data.utr).trim() : null,
+    txnId,
+    utr,
     licenseKey,
     nowIso,
   });
