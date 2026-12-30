@@ -361,6 +361,46 @@ a:hover { text-decoration: underline; }
   color: var(--ink);
 }
 
+/* Android APK QR card */
+.android-card {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.android-card-copy {
+  flex: 1;
+  min-width: 240px;
+}
+.android-card-copy h3 {
+  margin: 10px 0 6px;
+  font-size: 20px;
+  color: var(--navy);
+}
+.android-card-copy .price-card-sub {
+  margin: 0 0 14px;
+}
+.android-card-qr {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  text-align: center;
+}
+.android-qr-img {
+  display: block;
+  width: 156px;
+  height: 156px;
+  border-radius: 6px;
+}
+.android-qr-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
 /* Footer */
 .footer {
   padding: 28px 0 40px;
