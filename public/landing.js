@@ -110,6 +110,24 @@
     });
   }
 
+  // Capture ?ref=CODE referral link, persist locally, and report click via same-origin proxy
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const ref = (params.get('ref') || '').trim().toUpperCase();
+    if (/^IG[A-Z0-9]{4,12}$/.test(ref)) {
+      localStorage.setItem('ig_ref_code', ref);
+      const clickKey = `ig_ref_clicked_${ref}`;
+      if (!sessionStorage.getItem(clickKey)) {
+        sessionStorage.setItem(clickKey, '1');
+        fetch('/ext/ref-click', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refCode: ref }),
+        }).catch(() => {});
+      }
+    }
+  } catch {}
+
   // One-tap Share button (native share sheet on mobile, clipboard fallback on desktop)
   const shareBtn = document.getElementById('share-site-btn');
   if (shareBtn) {

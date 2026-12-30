@@ -74,6 +74,24 @@ export function createExtRouter({ repos, config }) {
     }
   });
 
+  router.post('/ref-click', repLimiter, async (req, res) => {
+    const raw = typeof req.body?.refCode === 'string' ? req.body.refCode.trim().toUpperCase() : '';
+    if (!/^IG[A-Z0-9]{4,12}$/.test(raw)) {
+      return res.status(400).json({ ok: false });
+    }
+    const rewardsUrl = (process.env.REWARDS_SERVER_URL || 'https://instagrab-rewards-server.onrender.com').replace(/\/+$/, '');
+    try {
+      const r = await fetch(`${rewardsUrl}/api/ref/click`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refCode: raw }),
+      });
+      return res.json({ ok: r.ok });
+    } catch {
+      return res.json({ ok: false });
+    }
+  });
+
   router.post('/report', repLimiter, async (req, res, next) => {
     try {
       const parsed = reportSchema.parse(req.body);
