@@ -401,6 +401,68 @@ a:hover { text-decoration: underline; }
   color: var(--ink-3);
 }
 
+/* Social proof pill & Verify Key card */
+.proof-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--mint-bg);
+  color: var(--mint-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.proof-pill[hidden],
+.verify-result[hidden] {
+  display: none;
+}
+.verify-card {
+  margin-top: 18px;
+}
+.verify-copy h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  color: var(--navy);
+}
+.verify-copy .price-card-sub {
+  margin: 0 0 12px;
+}
+.verify-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.verify-input {
+  flex: 1;
+  min-width: 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  color: var(--navy);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.verify-btn {
+  white-space: nowrap;
+}
+.verify-result {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+}
+.verify-result.is-ok {
+  background: var(--mint-bg);
+  color: var(--mint-ink);
+}
+.verify-result.is-err {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
 /* Footer */
 .footer {
   padding: 28px 0 40px;

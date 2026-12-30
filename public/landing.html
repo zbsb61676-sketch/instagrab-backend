@@ -47,6 +47,7 @@
           <a href="/zapupi/pay" id="hero-upi-btn" class="btn-secondary">Buy PRO <span data-price>₹499</span> (UPI)</a>
         </div>
         <p class="hero-meta">One-time lifetime payment &bull; 2-device license &bull; No passwords or Instagram login required</p>
+        <p class="proof-pill" id="social-proof-pill" hidden></p>
       </div>
 
       <aside class="price-card">
@@ -107,6 +108,18 @@
           <img src="/static/android-qr.svg" alt="QR code to download InstaGrab.apk for Android" width="156" height="156" class="android-qr-img">
           <p class="android-qr-note">Scan on Android</p>
         </div>
+      </div>
+
+      <div class="price-card verify-card">
+        <div class="verify-copy">
+          <h3>Verify a License Key</h3>
+          <p class="price-card-sub">Check if an <code>IGPRO-XXXX-XXXX-XXXX</code> key is active and how many device seats are used (does not use a seat).</p>
+        </div>
+        <form id="verify-key-form" class="verify-form">
+          <input id="verify-key-input" type="text" class="verify-input" placeholder="IGPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" required>
+          <button type="submit" class="btn-primary verify-btn" id="verify-key-btn">Verify Key</button>
+        </form>
+        <p id="verify-key-result" class="verify-result" hidden></p>
       </div>
     </section>
 

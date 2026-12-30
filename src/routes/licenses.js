@@ -26,6 +26,48 @@ export function createLicensesRouter({ repos, config }) {
   const router = Router();
   const limiter = createRateLimiter({ windowMs: 60_000, maxRequests: 25 });
 
+  router.get('/check', limiter, async (req, res, next) => {
+    try {
+      const raw = typeof req.query?.key === 'string' ? req.query.key.trim().toUpperCase() : '';
+      res.set('Cache-Control', 'no-store');
+      if (raw.length < 4 || raw.length > 128) {
+        return res.status(400).json({
+          valid: false,
+          message: 'Enter a valid IGPRO license key.',
+        });
+      }
+      const record = await repos.licenses.get(raw);
+      if (!record) {
+        return res.status(404).json({
+          valid: false,
+          revoked: false,
+          message: 'License key not found.',
+        });
+      }
+      const deviceCount = await repos.licenses.countActivations(raw);
+      const maxDevices = Number(record.max_devices ?? 2);
+      if (record.revoked) {
+        return res.json({
+          valid: false,
+          revoked: true,
+          deviceCount,
+          maxDevices,
+          message: 'This license key has been revoked.',
+        });
+      }
+      return res.json({
+        valid: true,
+        revoked: false,
+        plan: record.plan || 'lifetime',
+        deviceCount,
+        maxDevices,
+        message: `Active ${record.plan || 'lifetime'} license (${deviceCount}/${maxDevices} devices used).`,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   router.post('/verify', limiter, async (req, res, next) => {
     try {
       const parsed = verifySchema.parse(req.body);

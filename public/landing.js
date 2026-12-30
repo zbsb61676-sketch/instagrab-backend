@@ -59,4 +59,54 @@
       }
     })
     .catch(() => {});
+
+  // Live social proof counter (real active licenses count, zero PII)
+  fetch('/ext/social-proof')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      const count = Number(data && data.activeLicenses);
+      const pill = document.getElementById('social-proof-pill');
+      if (pill && Number.isFinite(count) && count > 0) {
+        pill.textContent = `${count} active PRO ${count === 1 ? 'license' : 'licenses'} issued`;
+        pill.hidden = false;
+      }
+    })
+    .catch(() => {});
+
+  // Read-only License Key checker (does not consume a device seat)
+  const verifyForm = document.getElementById('verify-key-form');
+  const verifyInput = document.getElementById('verify-key-input');
+  const verifyResult = document.getElementById('verify-key-result');
+  const verifyBtn = document.getElementById('verify-key-btn');
+  if (verifyForm && verifyInput && verifyResult) {
+    verifyForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const key = verifyInput.value.trim().toUpperCase();
+      if (!key) return;
+      verifyResult.hidden = true;
+      verifyResult.classList.remove('is-ok', 'is-err');
+      if (verifyBtn) {
+        verifyBtn.disabled = true;
+        verifyBtn.textContent = 'Checking...';
+      }
+      fetch(`/licenses/check?key=${encodeURIComponent(key)}`)
+        .then((r) => r.json().catch(() => ({ valid: false, message: 'Could not verify key.' })))
+        .then((data) => {
+          verifyResult.textContent = data.message || (data.valid ? 'Active PRO license.' : 'Invalid key.');
+          verifyResult.classList.add(data.valid ? 'is-ok' : 'is-err');
+          verifyResult.hidden = false;
+        })
+        .catch(() => {
+          verifyResult.textContent = 'Network error. Please try again.';
+          verifyResult.classList.add('is-err');
+          verifyResult.hidden = false;
+        })
+        .finally(() => {
+          if (verifyBtn) {
+            verifyBtn.disabled = false;
+            verifyBtn.textContent = 'Verify Key';
+          }
+        });
+    });
+  }
 })();

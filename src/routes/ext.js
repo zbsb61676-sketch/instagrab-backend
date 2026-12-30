@@ -61,6 +61,19 @@ export function createExtRouter({ repos, config }) {
     }
   });
 
+  router.get('/social-proof', cfgLimiter, async (_req, res, next) => {
+    try {
+      const stats = await repos.stats();
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({
+        status: 'ok',
+        activeLicenses: Number(stats.active_licenses ?? 0),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post('/report', repLimiter, async (req, res, next) => {
     try {
       const parsed = reportSchema.parse(req.body);
