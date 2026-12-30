@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS zapupi_orders (
   payment_url TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  paid_at TEXT
+  paid_at TEXT,
+  ref_code TEXT
 );
 `;
 

@@ -8,6 +8,7 @@ import { generateLicenseKey, signWebhookPayload } from '../utils/crypto.js';
 const createOrderSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(200).optional().or(z.literal('')),
   mobile: z.string().trim().regex(/^\d{10}$/, 'Enter a valid 10-digit mobile number.').optional().or(z.literal('')),
+  refCode: z.string().trim().regex(/^IG[A-Z0-9]{4,12}$/i).optional().or(z.literal('')),
 });
 
 function sanitizeOrderId(raw) {
@@ -93,6 +94,35 @@ async function forwardZapUpiReceipt({ config, order, licenseKey }) {
   } catch (err) {
     console.warn('[zapupi-receipt-forward] failed:', err?.message || err);
     return null;
+  }
+}
+
+async function forwardRewardsCommission({ order, fetchImpl = fetch }) {
+  const refCode = order?.ref_code ? String(order.ref_code).trim().toUpperCase() : '';
+  const rewardsUrl = (process.env.REWARDS_SERVER_URL || 'https://instagrab-rewards-server.onrender.com').replace(/\/+$/, '');
+  const secret = (process.env.SALE_WEBHOOK_SECRET || '').trim();
+  if (!refCode || !secret) return false;
+  const rawBody = JSON.stringify({
+    orderId: order.order_id,
+    refCode,
+    buyerEmail: order.buyer_email || '',
+    saleAmountInr: Number(order.amount || 0),
+  });
+  const sig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+  try {
+    const res = await fetchImpl(`${rewardsUrl}/webhooks/sale`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Signature': sig,
+      },
+      body: rawBody,
+      signal: AbortSignal.timeout(5_000),
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn('[zapupi-rewards-forward] failed:', err?.message || err);
+    return false;
   }
 }
 
@@ -205,6 +235,9 @@ export async function confirmAndFulfillZapUpiOrder({ repos, config, orderId, ema
 
   const paidOrder = await repos.zapupiOrders.get(orderId);
   const receiptUrl = await forwardZapUpiReceipt({ config, order: paidOrder, licenseKey });
+  if (paidOrder?.ref_code && !existingLic) {
+    forwardRewardsCommission({ order: paidOrder, fetchImpl }).catch(() => {});
+  }
   if (emailService && paidOrder?.buyer_email && !existingLic) {
     emailService
       .sendLicenseEmail({
@@ -299,6 +332,7 @@ export function createZapUpiRouter({ repos, config, publicDir, emailService, fet
         created_at: nowIso,
         updated_at: nowIso,
         paid_at: null,
+        ref_code: parsed.refCode ? parsed.refCode.toUpperCase() : null,
       });
 
       return res.status(201).json({ orderId, amount, paymentUrl });

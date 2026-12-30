@@ -190,8 +190,8 @@ export function createRepositories(db) {
       insert: (order) =>
         db.run(
           `INSERT INTO ${ZAPUPI_ORDERS} (
-            order_id, txn_id, amount, status, utr, buyer_email, license_key, payment_url, created_at, updated_at, paid_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            order_id, txn_id, amount, status, utr, buyer_email, license_key, payment_url, created_at, updated_at, paid_at, ref_code
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           order.order_id,
           order.txn_id ?? null,
           String(order.amount),
@@ -202,7 +202,8 @@ export function createRepositories(db) {
           order.payment_url ?? null,
           order.created_at,
           order.updated_at,
-          order.paid_at ?? null
+          order.paid_at ?? null,
+          order.ref_code ?? null
         ),
       markPaid: async (orderId, { txnId, utr, licenseKey, nowIso }) =>
         (

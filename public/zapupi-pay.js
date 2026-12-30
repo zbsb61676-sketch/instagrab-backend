@@ -26,12 +26,18 @@
     payBtn.disabled = true;
     payBtn.textContent = 'Starting secure UPI checkout…';
     try {
+      let refCode = '';
+      try {
+        const qp = new URLSearchParams(window.location.search).get('ref') || '';
+        refCode = (qp || localStorage.getItem('ig_ref_code') || '').trim().toUpperCase();
+      } catch {}
       const res = await fetch('/zapupi/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: emailInput.value.trim() || undefined,
           mobile: mobileInput.value.trim() || undefined,
+          refCode: /^IG[A-Z0-9]{4,12}$/.test(refCode) ? refCode : undefined,
         }),
       });
       const data = await res.json();
