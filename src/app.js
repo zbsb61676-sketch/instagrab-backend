@@ -61,6 +61,14 @@ export function createApp({ config, repos, emailService }) {
   });
   app.get('/privacy', (_req, res) => res.sendFile(path.join(publicDir, 'privacy.html')));
   app.get('/admin', (_req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
+  app.get('/robots.txt', (_req, res) => {
+    res.type('text/plain');
+    return res.sendFile(path.join(publicDir, 'robots.txt'));
+  });
+  app.get('/sitemap.xml', (_req, res) => {
+    res.type('application/xml');
+    return res.sendFile(path.join(publicDir, 'sitemap.xml'));
+  });
   app.get('/download', (_req, res) => {
     const zipPath = path.join(publicDir, 'downloads', 'instagrab-v1.3.0.zip');
     return res.download(zipPath, 'instagrab-v1.3.0.zip');

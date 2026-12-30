@@ -109,4 +109,25 @@
         });
     });
   }
+
+  // One-tap Share button (native share sheet on mobile, clipboard fallback on desktop)
+  const shareBtn = document.getElementById('share-site-btn');
+  if (shareBtn) {
+    const shareUrl = 'https://instagrab.whatsaapapiservice.in/';
+    const shareText = 'Save Instagram Reels, photos & captions cleanly with zero ads — 45 KB Android APK + browser extension:';
+    shareBtn.addEventListener('click', async () => {
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'InstaGrab', text: shareText, url: shareUrl });
+          return;
+        } catch {}
+      }
+      try {
+        await navigator.clipboard.writeText(`${shareText} ${shareUrl}`);
+        const orig = shareBtn.textContent;
+        shareBtn.textContent = 'Link copied!';
+        setTimeout(() => { shareBtn.textContent = orig; }, 2000);
+      } catch {}
+    });
+  }
 })();
